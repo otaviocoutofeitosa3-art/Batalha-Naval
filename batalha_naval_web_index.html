@@ -1,0 +1,257 @@
+<!--
+README - Batalha Naval (single-file web)
+
+O que tem aqui:
+- index.html: aplicação completa (HTML + CSS + JS) jogável em navegador.
+- Jogo: jogador vs CPU. Grade 10x10, embarcações padrão (Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroyer 2).
+- Colocação: automática (ambos). Clique na grade inimiga para atirar.
+- AI: modo caça+alvo (random até hit, então mira em torno).
+
+Como usar localmente:
+1) Salve este arquivo como index.html
+2) Abra no navegador (duplo-clique) — funciona offline
+
+Como colocar no GitHub (passos rápidos):
+# Crie repo no GitHub (ex: batalha-naval-web)
+# No seu terminal:
+# git init
+# git add index.html
+# git commit -m "Initial commit - Batalha Naval web"
+# git branch -M main
+# git remote add origin https://github.com/<seu-usuario>/<batalha-naval-web>.git
+# git push -u origin main
+
+Para publicar com GitHub Pages: vá em Settings -> Pages -> branch: main / root. Salve. Site estará disponível em alguns minutos.
+
+Licença: MIT (sinta-se livre para adaptar)
+-->
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Batalha Naval — Jogador vs CPU</title>
+  <style>
+    :root{--cell:34px;--gap:8px;--accent:#0b84ff}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial;display:flex;flex-direction:column;align-items:center;padding:18px;background:#0f1724;color:#e6eef8}
+    h1{margin:6px 0 14px;font-size:20px}
+    .boards{display:flex;gap:28px;align-items:flex-start}
+    .board{background:#0b1220;padding:12px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,.6)}
+    .board h2{margin:0 0 8px;font-size:14px;text-align:center}
+    .grid{display:grid;grid-template-columns:repeat(10,var(--cell));grid-auto-rows:var(--cell);gap:4px}
+    .cell{width:var(--cell);height:var(--cell);display:flex;align-items:center;justify-content:center;border-radius:6px;cursor:pointer;background:linear-gradient(180deg,#0b1320,#08111a);box-shadow:inset 0 -2px 0 rgba(255,255,255,.03)}
+    .cell.disabled{cursor:default;opacity:.9}
+    .cell.coord{font-size:10px;color:#6b7b8f}
+    .cell.hit{background:linear-gradient(180deg,#501217,#401214);box-shadow:inset 0 0 12px rgba(255,40,40,.08)}
+    .cell.miss{background:linear-gradient(180deg,#12202a,#0b1520);opacity:.7}
+    .cell.ship{background:linear-gradient(180deg,#13412e,#0e2f22)}
+    .controls{margin-top:14px;display:flex;gap:12px;align-items:center}
+    button{background:var(--accent);border:none;padding:9px 12px;border-radius:8px;color:white;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,.06)}
+    .status{margin-top:10px;color:#cfe6ff;font-size:13px}
+    footer{margin-top:18px;font-size:12px;color:#8fa3bf}
+    @media(max-width:720px){:root{--cell:28px}.boards{flex-direction:column;align-items:center}}
+  </style>
+</head>
+<body>
+  <h1>🛳️ Batalha Naval — Jogador vs CPU</h1>
+  <div class="boards">
+    <div class="board" id="playerBoardWrap">
+      <h2>Seu Tabuleiro</h2>
+      <div id="playerGrid" class="grid"></div>
+    </div>
+    <div class="board" id="enemyBoardWrap">
+      <h2>Tabuleiro Inimigo (clique para atirar)</h2>
+      <div id="enemyGrid" class="grid"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="newGameBtn">Reiniciar</button>
+    <button id="toggleViewBtn" class="ghost">Mostrar Navios Inimigos</button>
+    <div style="margin-left:12px" class="status" id="status">Preparando jogo...</div>
+  </div>
+
+  <footer>Implementação simples — personalize como quiser. Use GitHub Pages para publicar.</footer>
+
+<script>
+/* GAME LOGIC */
+const SHIPS = [{name:'Carrier',size:5},{name:'Battleship',size:4},{name:'Cruiser',size:3},{name:'Submarine',size:3},{name:'Destroyer',size:2}];
+const SIZE = 10;
+let playerGridEl = document.getElementById('playerGrid');
+let enemyGridEl = document.getElementById('enemyGrid');
+let statusEl = document.getElementById('status');
+let toggleBtn = document.getElementById('toggleViewBtn');
+let newGameBtn = document.getElementById('newGameBtn');
+let showEnemy = false;
+
+function coordToId(r,c){return r+"-"+c}
+
+function createEmptyBoard(){
+  const b = [];
+  for(let r=0;r<SIZE;r++){b[r]=[];for(let c=0;c<SIZE;c++)b[r][c]={ship:null,hit:false}};
+  return b;
+}
+
+function placeShipsRandom(board){
+  for(const s of SHIPS){
+    let placed=false;let attempts=0;
+    while(!placed && attempts<1000){
+      attempts++;
+      const dir = Math.random()<.5? 'H':'V';
+      const r = Math.floor(Math.random()*SIZE);
+      const c = Math.floor(Math.random()*SIZE);
+      const coords = [];
+      for(let i=0;i<s.size;i++){
+        const rr = r + (dir==='V'?i:0);
+        const cc = c + (dir==='H'?i:0);
+        if(rr<0||rr>=SIZE||cc<0||cc>=SIZE){coords.length=0;break}
+        coords.push([rr,cc]);
+      }
+      if(!coords.length) continue;
+      if(coords.some(([rr,cc])=>board[rr][cc].ship!==null)) continue;
+      // place
+      for(const [rr,cc] of coords) board[rr][cc].ship = {name:s.name,size:s.size,coords};
+      placed=true;
+    }
+    if(!placed)console.warn('Não conseguiu posicionar:',s.name);
+  }
+}
+
+function buildGridDOM(container, board, interactive){
+  container.innerHTML='';
+  for(let r=0;r<SIZE;r++){
+    for(let c=0;c<SIZE;c++){
+      const cell = document.createElement('div');
+      cell.className='cell';
+      cell.id = container.id + '-' + coordToId(r,c);
+      // small coord for dev
+      // cell.innerHTML = '<span class="coord">'+String.fromCharCode(65+r)+(c+1)+'</span>';
+      if(!interactive) cell.classList.add('disabled');
+      container.appendChild(cell);
+    }
+  }
+}
+
+// Rendering updates
+function renderPlayer(board){
+  for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++){
+    const el = document.getElementById('playerGrid-'+coordToId(r,c));
+    el.className='cell';
+    if(board[r][c].ship) el.classList.add('ship');
+    if(board[r][c].hit){
+      if(board[r][c].ship) el.classList.add('hit'); else el.classList.add('miss');
+    }
+  }
+}
+
+function renderEnemy(board, reveal=false){
+  for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++){
+    const el = document.getElementById('enemyGrid-'+coordToId(r,c));
+    el.className='cell';
+    if(board[r][c].hit){
+      el.classList.add(board[r][c].ship? 'hit':'miss');
+      el.classList.add('disabled');
+    } else {
+      if(reveal && board[r][c].ship) el.classList.add('ship');
+    }
+  }
+}
+
+// Game state
+let playerBoard, enemyBoard; let gameOver=false;
+
+function init(){
+  playerBoard = createEmptyBoard();
+  enemyBoard = createEmptyBoard();
+  placeShipsRandom(playerBoard);
+  placeShipsRandom(enemyBoard);
+  buildGridDOM(playerGridEl, playerBoard, false);
+  buildGridDOM(enemyGridEl, enemyBoard, true);
+  addEnemyHandlers();
+  renderPlayer(playerBoard);
+  renderEnemy(enemyBoard, showEnemy);
+  gameOver=false; statusEl.textContent='Sua vez — clique no tabuleiro inimigo para atirar';
+}
+
+function addEnemyHandlers(){
+  for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++){
+    const el = document.getElementById('enemyGrid-'+coordToId(r,c));
+    el.onclick = ()=>{
+      if(gameOver) return;
+      if(enemyBoard[r][c].hit) return;
+      playerShoot(r,c);
+    }
+  }
+}
+
+function allShipsSunk(board){
+  for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++) if(board[r][c].ship && !board[r][c].hit) return false;
+  return true;
+}
+
+function playerShoot(r,c){
+  enemyBoard[r][c].hit = true;
+  if(enemyBoard[r][c].ship){
+    statusEl.textContent = 'Acertou! Pode atirar de novo.';
+    renderEnemy(enemyBoard, showEnemy);
+    if(allShipsSunk(enemyBoard)){endGame(true); return}
+    // player can continue shooting
+  } else {
+    statusEl.textContent = 'Água. Vez do inimigo.';
+    renderEnemy(enemyBoard, showEnemy);
+    setTimeout(()=>enemyTurn(),400);
+  }
+}
+
+// Simple AI: random with target queue
+let aiState = {mode:'hunt',targets:[],tried:new Set()};
+function enemyTurn(){
+  if(gameOver) return;
+  // choose shot
+  let shot=null;
+  while(true){
+    if(aiState.targets.length){shot = aiState.targets.shift();}
+    else {
+      const r = Math.floor(Math.random()*SIZE);
+      const c = Math.floor(Math.random()*SIZE);
+      shot = [r,c];
+    }
+    const key = shot[0]+','+shot[1];
+    if(!aiState.tried.has(key)){ aiState.tried.add(key); break }
+    // else try again
+  }
+  const [r,c]=shot;
+  playerBoard[r][c].hit = true;
+  renderPlayer(playerBoard);
+  if(playerBoard[r][c].ship){
+    statusEl.textContent = 'Inimigo acertou!';
+    // enqueue neighbors
+    const neigh = [[r-1,c],[r+1,c],[r,c-1],[r,c+1]];
+    for(const [rr,cc] of neigh) if(rr>=0&&rr<SIZE&&cc>=0&&cc<SIZE&&!aiState.tried.has(rr+','+cc)) aiState.targets.push([rr,cc]);
+    if(allShipsSunk(playerBoard)){ endGame(false); return }
+    // enemy shoots again after small delay
+    setTimeout(()=>enemyTurn(),400);
+  } else {
+    statusEl.textContent = 'Sua vez.';
+  }
+}
+
+function endGame(playerWon){
+  gameOver=true;
+  statusEl.textContent = playerWon? 'Você venceu! 🎉' : 'Você perdeu. 💀';
+  renderEnemy(enemyBoard, true);
+}
+
+// Controls
+newGameBtn.onclick = ()=>{ aiState = {mode:'hunt',targets:[],tried:new Set()}; init(); }
+toggleBtn.onclick = ()=>{ showEnemy = !showEnemy; toggleBtn.textContent = showEnemy? 'Esconder Navios Inimigos':'Mostrar Navios Inimigos'; renderEnemy(enemyBoard, showEnemy); }
+
+// Start
+buildGridDOM(playerGridEl, createEmptyBoard(), false);
+buildGridDOM(enemyGridEl, createEmptyBoard(), true);
+init();
+</script>
+</body>
+</html>
